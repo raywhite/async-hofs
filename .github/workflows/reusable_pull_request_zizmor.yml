@@ -1,0 +1,68 @@
+# Vendored from raywhite/github-workflows@24b0401090923702d42f53cd4ad349948653d4ea (v4.7.1), which this public repo can't call.
+name: Zizmor
+
+on:
+  workflow_call:
+    inputs:
+      min-severity:
+        description: Lowest severity that fails the check
+        required: false
+        default: medium
+        type: string
+      persona:
+        description: '`regular`, `pedantic` or `auditor`'
+        required: false
+        default: regular
+        type: string
+      mise-version:
+        description: mise version to install zizmor with
+        required: false
+        default: ''
+        type: string
+
+permissions:
+  contents: read
+
+jobs:
+  zizmor:
+    name: Lint actions
+    # Not arc-runner-set: self-hosted runners shouldn't run a public repo's fork PRs.
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    env:
+      # Otherwise mise installs all of mise.toml on demand, tripping GitHub API rate limits.
+      MISE_AUTO_INSTALL: false
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      # mise refuses to run below the caller's min_version, so default to it.
+      - name: Resolve mise version
+        id: mise-version
+        env:
+          MISE_VERSION: ${{ inputs.mise-version }}
+          FLOOR: 2026.7.15
+        run: |
+          if [ -z "$MISE_VERSION" ]; then
+            # shortcut: one-line min_version in mise.toml/.mise.toml only; parse TOML if callers need other config files.
+            min=$(grep -hsE '^min_version[[:space:]]*=' mise.toml .mise.toml | head -1 | sed -E 's/soft[[:space:]]*=[[:space:]]*"[^"]*"//' | grep -oE '[0-9]+\.[0-9]+\.[0-9]+' | head -1)
+            MISE_VERSION=$(printf '%s\n' "$FLOOR" ${min:+"$min"} | sort -V | tail -1)
+          fi
+          echo "version=$MISE_VERSION" >> "$GITHUB_OUTPUT"
+
+      # Version and checksums from the caller's mise.toml / mise.lock, matching local runs.
+      - name: Install zizmor
+        uses: jdx/mise-action@924e7c586e33d7d4bae9c14e26c5d22e2beb6e78 # v5.3.0
+        with:
+          github_token: ${{ github.token }}
+          version: ${{ steps.mise-version.outputs.version }}
+          install_args: aqua:zizmorcore/zizmor
+
+      # Online audits can run here: unlike upstream, nothing referenced is private.
+      - name: Run zizmor
+        env:
+          GH_TOKEN: ${{ github.token }}
+          MIN_SEVERITY: ${{ inputs.min-severity }}
+          PERSONA: ${{ inputs.persona }}
+        run: zizmor --format=github --min-severity="${MIN_SEVERITY}" --persona="${PERSONA}" .

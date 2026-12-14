@@ -1,0 +1,58 @@
+# Vendored from raywhite/github-workflows@24b0401090923702d42f53cd4ad349948653d4ea (v4.7.1), which this public repo can't call.
+name: Changeset Release - Publish
+
+on:
+  workflow_call:
+    inputs:
+      environment:
+        description: 'Environment to deploy to'
+        required: true
+        type: string
+      mise-version:
+        description: 'Version of mise to install. Defaults to a tested release; override to track upstream.'
+        required: false
+        type: string
+        default: '2026.5.12'
+    secrets:
+      NPM_TOKEN:
+        required: true
+
+permissions: {}
+
+jobs:
+  release:
+    name: Release
+    runs-on: ubuntu-latest
+    environment: ${{ inputs.environment }}
+    permissions:
+      actions: write # allows triggering actions in opened PRs
+      contents: write # to create release (changesets/action)
+      id-token: write #  required for provenance and oidc publish
+      pull-requests: write # to create pull request (changesets/action)
+    steps:
+      - name: Checkout Repo
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          # The branch tip, not the pushed commit: a run delayed behind another
+          # would otherwise version a stale branch and conflict with main.
+          ref: ${{ github.ref }}
+          fetch-depth: 0
+
+      - name: Install tools via mise
+        uses: jdx/mise-action@924e7c586e33d7d4bae9c14e26c5d22e2beb6e78 # v5.3.0
+        with:
+          github_token: ${{ secrets.GITHUB_TOKEN }}
+          version: ${{ inputs.mise-version }}
+
+      - name: Install Dependencies
+        env:
+          'npm_config_//registry.npmjs.org/:_authToken': ${{ secrets.NPM_TOKEN }}
+        run: npm ci
+
+      - name: Create Release Pull Request or Publish to npm
+        id: changesets
+        uses: changesets/action@ae32849d5ba541f9ae29e40e22a623bc13562f51 # v2.1.2
+        with:
+          publish-script: npm run release
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}

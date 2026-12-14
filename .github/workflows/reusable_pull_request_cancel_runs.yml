@@ -1,0 +1,70 @@
+# Vendored from raywhite/github-workflows@24b0401090923702d42f53cd4ad349948653d4ea (v4.7.1), which this public repo can't call.
+name: Cancel Closed PR Runs
+
+on:
+  workflow_call:
+
+permissions:
+  actions: write
+  contents: read
+  pull-requests: read
+
+jobs:
+  cancel-runs:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Cancel unfinished runs on the PR's head branch
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          ACTION: ${{ github.event.action }}
+          BRANCH: ${{ github.event.pull_request.head.ref }}
+          HEAD_REPO: ${{ github.event.pull_request.head.repo.full_name }}
+          DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
+          CLOSED_AT: ${{ github.event.pull_request.closed_at }}
+        run: |
+          set -euo pipefail
+          if [ "${ACTION}" != "closed" ]; then
+            echo "::error::This workflow must be triggered by a pull_request closed event."
+            exit 1
+          fi
+          # A fork's branch name can match one of ours.
+          if [ "${HEAD_REPO}" != "${GH_REPO}" ]; then
+            echo "Head branch is in ${HEAD_REPO:-a deleted fork}; skipping."
+            exit 0
+          fi
+          # Long-lived branches (e.g. develop -> main) run their own CI and deploys.
+          if [ "${BRANCH}" = "${DEFAULT_BRANCH}" ]; then
+            echo "${BRANCH} is the default branch; skipping."
+            exit 0
+          fi
+          branch=$(jq -rn --arg b "${BRANCH}" '$b|@uri')
+          if ! protected=$(gh api "repos/${GH_REPO}/branches/${branch}" --jq .protected 2>&1); then
+            case "${protected}" in
+              *"HTTP 404"*) protected=false ;; # deleted on merge
+              *) echo "::error::${protected}"; exit 1 ;;
+            esac
+          fi
+          if [ "${protected}" = "true" ]; then
+            echo "${BRANCH} is protected; skipping."
+            exit 0
+          fi
+          # Its runs are shared with any other open PR from the branch.
+          others=$(gh api "repos/${GH_REPO}/pulls?state=open&head=${GH_REPO%%/*}:${branch}" --jq length)
+          if [ "${others}" != "0" ]; then
+            echo "${BRANCH} heads another open PR; skipping."
+            exit 0
+          fi
+          # Only runs from opening or pushing to the PR: the close's own (e.g. teardown) start after it,
+          # and dispatched or workflow_run runs (e.g. deploys) aren't the PR's.
+          gh api --paginate "repos/${GH_REPO}/actions/runs?branch=${branch}&per_page=100" --jq "
+            .workflow_runs[]
+            | select(.status != \"completed\" and .created_at < \"${CLOSED_AT}\"
+                and (.event == \"pull_request\" or .event == \"push\")
+                and .head_repository.full_name == \"${GH_REPO}\")
+            | \"\(.id) \(.name)\"" |
+            while read -r id name; do
+              echo "Cancelling ${id} (${name})"
+              gh run cancel "${id}" || echo "::warning::Could not cancel run ${id}; it may have finished."
+            done

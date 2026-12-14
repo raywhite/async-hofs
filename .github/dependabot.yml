@@ -1,4 +1,9 @@
 version: 2
+registries:
+  npm-registry:
+    type: npm-registry
+    url: https://registry.npmjs.org
+    token: ${{ secrets.NPM_TOKEN }}
 updates:
   - package-ecosystem: github-actions
     directory: /
@@ -9,7 +14,25 @@ updates:
     # Mirrors mise.toml's `minimum_release_age = "7d"` for parity.
     cooldown:
       default-days: 7
+    # CI skips the tests on Dependabot PRs.
+    labels:
+      - needs-manual-review
     groups:
       github-actions:
         patterns:
           - '*'
+  # Security updates only (a limit of 0 disables version updates), for runtime dependencies.
+  - package-ecosystem: npm
+    directory: /
+    schedule:
+      interval: monthly
+    open-pull-requests-limit: 0
+    # Ignored by security updates; satisfies zizmor's dependabot-cooldown.
+    cooldown:
+      default-days: 7
+    registries:
+      - npm-registry
+    allow:
+      - dependency-type: production
+    labels:
+      - needs-manual-review

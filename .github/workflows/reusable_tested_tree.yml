@@ -1,0 +1,78 @@
+# Vendored from raywhite/github-workflows@24b0401090923702d42f53cd4ad349948653d4ea (v4.7.1), which this public repo can't call.
+name: Tested Tree
+
+on:
+  workflow_call:
+    inputs:
+      workflows:
+        description: Workflow paths that must have passed, space or newline separated (e.g. `.github/workflows/test.yml`)
+        required: true
+        type: string
+      ref:
+        description: Commit, branch or tag to check; defaults to the triggering commit
+        required: false
+        type: string
+    outputs:
+      tested:
+        description: '`true` if every workflow passed on a commit with this exact tree'
+        value: ${{ jobs.tested-tree.outputs.tested }}
+
+permissions:
+  actions: read
+  contents: read
+  pull-requests: read
+
+jobs:
+  tested-tree:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      tested: ${{ steps.check.outputs.tested }}
+    steps:
+      - name: Find a commit with this tree that already passed
+        id: check
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          REF: ${{ inputs.ref || github.sha }}
+          WORKFLOWS: ${{ inputs.workflows }}
+        run: |
+          set -euo pipefail
+          if [ -z "${WORKFLOWS//[[:space:]]/}" ]; then
+            echo "::error::No workflows given."
+            exit 1
+          fi
+          trap 'echo "::warning::Tree check failed; testing."; echo "tested=false" >> "$GITHUB_OUTPUT"; exit 0' ERR
+          commit=$(gh api "repos/${GH_REPO}/commits/${REF}" --jq '"\(.sha) \(.commit.tree.sha)"')
+          read -r SHA tree <<< "${commit}"
+          # The commit itself, then the heads of PRs merged into it: merging, squashing or
+          # rebasing an up-to-date head keeps its tree.
+          heads=$(gh api "repos/${GH_REPO}/commits/${SHA}/pulls" --jq '.[] | select(.merged_at) | .head.sha')
+          for c in ${SHA} ${heads}; do
+            if [ "${c}" != "${SHA}" ]; then
+              t=$(gh api "repos/${GH_REPO}/commits/${c}" --jq .commit.tree.sha)
+              [ "${t}" = "${tree}" ] || continue
+            fi
+            runs=$(gh api --paginate "repos/${GH_REPO}/actions/runs?head_sha=${c}&status=success&per_page=100" --jq '.workflow_runs[] | "\(.id) \(.path)"')
+            missing=false
+            for w in ${WORKFLOWS}; do
+              passed=false
+              # By path: a name can be claimed by any workflow.
+              for id in $(awk -v w="${w}" '$2 == w { print $1 }' <<< "${runs}"); do
+                # A run with skipped jobs (e.g. gated on the PR author) still concludes success.
+                skipped=$(gh api --paginate "repos/${GH_REPO}/actions/runs/${id}/jobs?per_page=100" --jq '.jobs[] | select(.conclusion == "skipped") | .name')
+                if [ -z "${skipped}" ]; then
+                  passed=true
+                  break
+                fi
+              done
+              [ "${passed}" = true ] || missing=true
+            done
+            if [ "${missing}" = false ]; then
+              echo "Tree ${tree} passed at ${c}."
+              echo "tested=true" >> "$GITHUB_OUTPUT"
+              exit 0
+            fi
+          done
+          echo "No commit with tree ${tree} passed every workflow; testing."
+          echo "tested=false" >> "$GITHUB_OUTPUT"

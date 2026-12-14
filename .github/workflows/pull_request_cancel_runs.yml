@@ -1,0 +1,15 @@
+name: Cancel Closed PR Runs
+
+on:
+  pull_request:
+    types: [closed]
+
+permissions: {}
+
+jobs:
+  cancel-runs:
+    permissions:
+      actions: write # cancel runs
+      contents: read # read branch protection
+      pull-requests: read # find other PRs from the branch
+    uses: ./.github/workflows/reusable_pull_request_cancel_runs.yml
