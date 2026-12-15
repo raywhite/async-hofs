@@ -36,3 +36,8 @@ updates:
       - dependency-type: production
     labels:
       - needs-manual-review
+    groups:
+      security:
+        applies-to: security-updates
+        patterns:
+          - '*'
