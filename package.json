@@ -20,7 +20,8 @@
   },
   "repository": "https://github.com/raywhite/async-hofs.git",
   "files": [
-    "dist"
+    "dist",
+    "CHANGELOG.md"
   ],
   "scripts": {
     "build": "tsup",
