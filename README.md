@@ -16,7 +16,15 @@ To install as a dep, run `npm install @raywhite/async-hofs --save`. The package 
 
 ## Versioning
 
-Releases are driven by [Changesets](https://github.com/changesets/changesets). Add a changeset (`npx changeset`) describing your change; merges to `main` open or update a release PR that, when merged, publishes to npm.
+Releases are driven by [Changesets](https://github.com/changesets/changesets). Add a changeset (`npx changeset`) describing your change; merges to `main` open or update a release PR that, when merged, publishes to npm. The release PR's checks run only once someone with write access selects **Approve workflows to run** on it; the ruleset needs them to merge. Release reruns the tests only when that tree hasn't already passed them.
+
+## Branches
+
+`main` is the primary branch. Changes reach it only through PRs: the `main` ruleset requires the CI checks to pass on an up-to-date branch.
+
+## Dependabot
+
+Dependabot PRs skip the tests and are labelled `needs-manual-review`. npm security updates cover production dependencies only and authenticate with a Dependabot `NPM_TOKEN` secret.
 
 ## API
 

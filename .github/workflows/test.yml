@@ -2,45 +2,46 @@ name: test
 
 on:
   pull_request:
+  # Branches merge up to date, so main reruns only to save the npm cache PRs restore.
   push:
     branches: [main]
+    paths: [package-lock.json]
+  # Release runs it when tested_tree finds no passing run for the tree.
+  workflow_call:
 
+# Called from release, github.workflow is the caller's, so the group would deadlock on release's own.
 concurrency:
-  group: ${{ github.workflow }}-${{ github.head_ref || github.ref }}
+  group: test-${{ github.head_ref || github.run_id }}
   cancel-in-progress: true
 
 permissions: {}
 
+# Separate jobs, not a matrix: a skipped matrix job reports one check named after the unexpanded matrix, which
+# can't satisfy the ruleset's required checks; skipped named jobs report under their own names and pass.
 jobs:
-  test:
+  lint:
+    name: Lint
     runs-on: ubuntu-latest
-    permissions:
+    # Dependabot PRs are labelled needs-manual-review instead.
+    if: &not_dependabot github.event_name != 'pull_request' || github.event.pull_request.user.login != 'dependabot[bot]'
+    permissions: &permissions
       contents: read
-
-    strategy:
-      fail-fast: false
-      matrix:
-        task:
-          - name: Lint
-            command: npm run test:lint
-          - name: Types
-            command: npm run test:types
-          - name: Test
-            command: npm run test:node
-
     steps:
-      - name: Checkout
+      - &checkout
+        name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
 
-      - name: Install tools via mise
+      - &install_tools
+        name: Install tools via mise
         uses: jdx/mise-action@924e7c586e33d7d4bae9c14e26c5d22e2beb6e78 # v5.3.0
         with:
           github_token: ${{ secrets.GITHUB_TOKEN }}
           version: '2026.5.12'
 
-      - name: Restore npm cache
+      - &restore_npm_cache
+        name: Restore npm cache
         id: npm-cache
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
@@ -48,15 +49,60 @@ jobs:
           key: npm-${{ runner.os }}-${{ hashFiles('package-lock.json') }}
           restore-keys: npm-${{ runner.os }}-
 
-      - name: Install node dependencies
+      - &install_dependencies
+        name: Install node dependencies
         run: npm ci
 
-      - name: Save npm cache
+      - &save_npm_cache
+        name: Save npm cache
         if: steps.npm-cache.outputs.cache-hit != 'true'
         uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ~/.npm
           key: ${{ steps.npm-cache.outputs.cache-primary-key }}
 
-      - name: ${{ matrix.task.name }}
-        run: ${{ matrix.task.command }}
+      - run: npm run test:lint
+
+  types:
+    name: Types
+    runs-on: ubuntu-latest
+    if: *not_dependabot
+    permissions: *permissions
+    steps:
+      - *checkout
+      - *install_tools
+      - *restore_npm_cache
+      - *install_dependencies
+      - *save_npm_cache
+      - run: npm run test:types
+
+  test:
+    name: Test
+    runs-on: ubuntu-latest
+    if: *not_dependabot
+    permissions: *permissions
+    steps:
+      - *checkout
+      - *install_tools
+      - *restore_npm_cache
+      - *install_dependencies
+      - *save_npm_cache
+      - run: npm run test:node
+
+  mise-lock-check:
+    name: Check mise.lock is fresh
+    runs-on: ubuntu-latest
+    permissions: *permissions
+    steps:
+      - *checkout
+
+      - name: Install mise
+        uses: jdx/mise-action@924e7c586e33d7d4bae9c14e26c5d22e2beb6e78 # v5.3.0
+        with:
+          github_token: ${{ secrets.GITHUB_TOKEN }}
+          version: '2026.11.10'
+          install: false
+
+      # Fails only when a locked install would: a missing version, tool or platform entry, or a bad checksum.
+      - name: Verify mise.lock is fresh
+        run: mise lock --check
