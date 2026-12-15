@@ -35,7 +35,7 @@ jobs:
 
       - &install_tools
         name: Install tools via mise
-        uses: jdx/mise-action@924e7c586e33d7d4bae9c14e26c5d22e2beb6e78 # v5.3.0
+        uses: jdx/mise-action@138657d3802327733c2c415677eb495ff96a46ca # v5.6.0
         with:
           github_token: ${{ secrets.GITHUB_TOKEN }}
           version: '2026.5.12'
@@ -97,7 +97,7 @@ jobs:
       - *checkout
 
       - name: Install mise
-        uses: jdx/mise-action@924e7c586e33d7d4bae9c14e26c5d22e2beb6e78 # v5.3.0
+        uses: jdx/mise-action@138657d3802327733c2c415677eb495ff96a46ca # v5.6.0
         with:
           github_token: ${{ secrets.GITHUB_TOKEN }}
           version: '2026.11.10'
