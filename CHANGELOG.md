@@ -1,5 +1,11 @@
 # @raywhite/async-hofs
 
+## 4.0.1
+
+### Patch Changes
+
+- e9e920d: Ship CHANGELOG.md in the published package.
+
 ## 4.0.0
 
 ### Major Changes
