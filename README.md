@@ -44,18 +44,19 @@ While async functions are expected, synchronous functions will also be composed.
 
 - **...fns** (`...Function`)
 
-### memoize(*fn*, *[stringify], *[timeout = -1]*) => *memoized*
+### memoize(*fn*, *[stringify], *[options | ttl = -1]*) => *memoized*
 
-- **fn** - (`Function`) - the composed function.
+- **fn** - (`Function`) - the function to memoize.
 - **stringify** - (`Function`) - the function use to stringify arguments.
-- **timeout** - (`Number`) - the time to live, for cached results.
+- **options** - (`Object`) - `ttl` (`Number`, the time to live in milliseconds) and/or `max` (`Number`, the most entries to keep).
+- **ttl** - (`Number`) - shorthand for `{ ttl }`.
 - **memoized** - (`Function`) - the memoized function.
 
-A basic memoizer implementation, except that it will memoize the `resolve`d or `reject`ed values for async functions. The `stringify` argument will be called with the arguments passed to the memoized function, and by default, will simply call `String(value)` on the first argument to produce internal cache keys... which assumes the first argument is an primitive value - the user should be carful to provide a more appropriate `stringify` function where this is not the case.
+A basic memoizer implementation, except that it will memoize the `resolve`d values for async functions; a rejection is passed through and not cached. The `stringify` argument will be called with the arguments passed to the memoized function, and by default, will simply call `String(value)` on the first argument to produce internal cache keys... which assumes the first argument is an primitive value - the user should be carful to provide a more appropriate `stringify` function where this is not the case.
 
-If a `Number` is passed instead of a function for `stringify`, it will be treated as `timeout`, and any third argument will be ignored.
+If a `Number` is passed instead of a function for `stringify`, it will be treated as the `ttl`, and any third argument will be ignored.
 
-Where `timeout` is an absolute `Number` (in **milliseconds**), it will determine the time for which the resolution (or rejection) of `memoized` is cached.
+The cache has to be bounded, so that a long-lived process cannot grow it without limit from request-derived keys: pass a `ttl`, a `max`, or both, otherwise a `TypeError` is thrown. Where `ttl` is an absolute `Number` (in **milliseconds**), it will determine the time for which the resolution of `memoized` is cached; its expiry timer is `unref`'d where available, so a cached entry does not keep the process alive. Where `max` is given, the least recently used entry is evicted once that many entries are cached. Concurrent calls for the same key share a single invocation of `fn`.
 
 ### createAsyncFnQueue(*[concurrency = 1]*) => *enqueue*
 
